@@ -1,0 +1,52 @@
+name: CRT Scanner
+
+on:
+  schedule:
+    - cron: "3,18 * * * 1-5"   # UTC. IST ma :33 ane :48, Mon-Fri
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Telegram test message મોકલવો?"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crt-scanner
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - uses: actions/cache/restore@v5
+        with:
+          path: state
+          key: crt-state-${{ github.run_id }}
+          restore-keys: crt-state-
+
+      - name: Scan
+        run: python crt_bot.py
+        env:
+          OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          TF: "1H"
+          TEST: ${{ inputs.test }}
+
+      - uses: actions/cache/save@v5
+        if: always() && hashFiles('state/sent.json') != ''
+        with:
+          path: state
+          key: crt-state-${{ github.run_id }}-${{ github.run_attempt }}
