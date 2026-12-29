@@ -37,7 +37,7 @@ jobs:
           restore-keys: crt-state-
 
       - name: Scan
-        run: python crt_bot.py
+        run: cp CRT_bot/*.py . && python crt_bot.py
         env:
           OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
