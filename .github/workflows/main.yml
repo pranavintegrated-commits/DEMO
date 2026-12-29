@@ -2,7 +2,7 @@ name: CRT Scanner
 
 on:
   schedule:
-    - cron: "3,18 * * * 1-5"   # UTC. IST ma :33 ane :48, Mon-Fri
+    - cron: "33,48 * * * 1-5"   # IST ma :03 ane :18
   workflow_dispatch:
     inputs:
       test:
@@ -37,7 +37,7 @@ jobs:
           restore-keys: crt-state-
 
       - name: Scan
-        run: cp CRT_bot/*.py . && python crt_bot.py
+        run: cp CRT_bot/*.py . && python -c "import Q, crt_bot; Q.ALIGN_MIN = 30; crt_bot.main()"
         env:
           OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
