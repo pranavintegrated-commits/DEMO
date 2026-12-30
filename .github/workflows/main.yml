@@ -1,52 +1,47 @@
 name: CRT Scanner
 
 on:
-  schedule:
-    - cron: "33,48 * * * 1-5"   # IST ma :03 ane :18
-  workflow_dispatch:
-    inputs:
-      test:
-        description: "Telegram test message મોકલવો?"
-        type: boolean
-        default: true
+  workflow_dispatch:          # cron-job.org darek kalake :31 (IST) par aane chalu kare chhe
 
 permissions:
-  contents: read
+  contents: write             # state/sent.json save karva mate
 
 concurrency:
-  group: crt-scanner
+  group: crt-scanner          # ek vakhte ek j run (double message na jay)
+  cancel-in-progress: false
 
 jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # hamesha latest state levi
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
 
       - run: pip install -r requirements.txt
 
-      - uses: actions/cache/restore@v5
-        with:
-          path: state
-          key: crt-state-${{ github.run_id }}
-          restore-keys: crt-state-
-
-      - name: Scan
-        run: cp CRT_bot/*.py . && python -c "import Q, crt_bot; Q.ALIGN_MIN = 30; crt_bot.main()"
+      - name: CRT scan
+        run: python crt_bot.py
         env:
           OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
-          TF: "1H"
-          TEST: ${{ inputs.test }}
+          TF: 1H
 
-      - uses: actions/cache/save@v5
-        if: always() && hashFiles('state/sent.json') != ''
-        with:
-          path: state
-          key: crt-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Mokalela box ni yaadi save karo
+        if: always()
+        run: |
+          [ -f state/sent.json ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f state/sent.json
+          git diff --cached --quiet && exit 0
+          git commit -m "update sent boxes"
+          git pull --rebase
+          git push
