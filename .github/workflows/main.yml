@@ -1,110 +1,71 @@
-"""GitHub Actions mate GUI vagar no CRT scanner. Logic Q.py mathi j vaparay chhe."""
-# --- જરૂરી libraries (તૈયાર સાધનો) ---
-import json
-import os
-import urllib.parse
-import urllib.request
-from datetime import datetime, timedelta
+# આ workflow GitHub ને કહે છે કે program ક્યારે અને કેવી રીતે ચલાવવો
+name: CRT Scanner
 
-# Q.py: data લાવવાનું અને CRT box શોધવાનું logic તેમાંથી વપરાય છે
-import Q
+# ક્યારે ચાલે: દર કલાકે schedule થી, અથવા બટન / cron-job.org થી
+on:
+  schedule:
+    # દર કલાકે :31 IST (1:31, 2:31 ... 12:31, દિવસ અને રાત) = 24 વાર
+    - cron: "31 * * * *"
+      timezone: "Asia/Kolkata"
+  workflow_dispatch:
+    # હાથથી ચલાવો ત્યારે demo message નો tick box
+    inputs:
+      test:
+        description: "Telegram test message mokalvo?"
+        type: boolean
+        default: false
 
-# --- Settings ---
-# કયા market નું scan કરવું (ન આપો તો સોનું XAU/USD)
-SYMBOL = os.environ.get("SYMBOL") or "XAU/USD"
-# કઈ candle: 1H, 15m કે 5m
-TF = os.environ.get("TF") or "1H"              # 1H / 15m / 5m
-# candle બંધ થયાને 2 કલાકથી વધુ થયા હોય તો તે box ન મોકલવો
-MAX_AGE = timedelta(hours=2)                   # aathi junu box mokalvu nahi
-# મોકલેલા box ની યાદી આ file માં રહે છે, જેથી બીજી વાર ન જાય
-SCAN_MSG = True                                # box ન હોય તો પણ scan નો message (બંધ કરવા False)
-STATE = "state/sent.json"                      # mokalela box ni yaadi (duplicate rokva)
+# sent.json યાદી repo માં save કરવાની પરવાનગી
+permissions:
+  contents: write
 
-# CRT ના નિયમો: bull અને bear બંને શોધો, બંને બાજુ તોડતી candle છોડો,
-# box આગલી candle ના High/Low થી બનાવો, time window બંધ છે
-CFG = {"tf": TF, "show_bull": True, "show_bear": True, "strict": False,
-       "ignore_outside": True, "allow_outside_close": True, "use_window": False,
-       "start_h": 18, "start_m": 0, "end_h": 8, "end_m": 0,
-       "box_source": "Range Candle (previous)", "extend": 1}
+# એક સાથે બે run ન ચાલે, જેથી double message ન જાય
+concurrency:
+  group: crt-scanner
+  cancel-in-progress: false
 
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # બધા command CRT_bot folder ની અંદર ચલાવો
+    defaults:
+      run:
+        working-directory: CRT_bot
+    steps:
+      # 1) repo નો code લાવો
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.ref_name }}
 
-# --- Telegram પર message મોકલે છે ---
-# TG_TOKEN (bot) અને TG_CHAT (chat ID) GitHub Secrets માંથી આવે છે
-def send_telegram(text: str):
-    url = f"https://api.telegram.org/bot{os.environ['TG_TOKEN'].strip()}/sendMessage"
-    data = urllib.parse.urlencode({"chat_id": os.environ["TG_CHAT"].strip(), "text": text}).encode()
-    with urllib.request.urlopen(url, data=data, timeout=20):
-        pass
+      # 2) Python તૈયાર કરો
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
 
+      # 3) pandas, numpy, tzdata install કરો
+      - run: pip install -r requirements.txt
 
-# --- પહેલા મોકલેલા box ની યાદી વાંચે છે (file ન હોય તો ખાલી યાદી) ---
-def load_sent() -> list:
-    try:
-        with open(STATE, encoding="utf-8") as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return []
+      # 4) scan ચલાવો (ગુપ્ત token Secrets માંથી મળે છે)
+      - name: CRT scan
+        run: python crt_bot.py
+        env:
+          OANDA_TOKEN: ${{ secrets.OANDA_TOKEN }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          TF: 1H
+          TEST: ${{ inputs.test }}
 
-
-# --- યાદી save કરે છે (છેલ્લા 500 box જ રાખે) ---
-def save_sent(sent: list):
-    os.makedirs("state", exist_ok=True)
-    with open(STATE, "w", encoding="utf-8") as f:
-        json.dump(sent[-500:], f)
-
-
-# --- Telegram message નું લખાણ તૈયાર કરે છે ---
-def message(b: dict) -> str:
-    name = "🟢 CRT Bull" if b["kind"] == "bull" else "🔴 CRT Bear"
-    return (f"{name} | {SYMBOL} | {TF}\n"
-            f"CRT કેન્ડલ: {b['time']:%d-%b %H:%M} IST\n"
-            f"Box High: {b['high']:.2f}\n"
-            f"Box Low: {b['low']:.2f}\n"
-            f"Mid (50%): {b['mid']:.2f}\n"
-            f"Box સમય: {b['bstart']:%H:%M} → {b['bend']:%H:%M}")
-
-
-# --- મુખ્ય કામ: program ચાલે ત્યારે અહીંથી બધું થાય છે ---
-def main():
-    # 1) Test પર tick કર્યો હોય તો demo message મોકલો
-    if os.environ.get("TEST") == "true":
-        send_telegram("✅ GitHub Actions થી Telegram connection બરાબર છે")
-
-    # 2) OANDA માંથી ફક્ત બંધ થઈ ગયેલી candle લાવો
-    df = Q.fetch_closed_candles(SYMBOL, TF)
-    # data ન મળે તો અહીં જ અટકો
-    if df.empty:
-        print("ડેટા ખાલી મળ્યો")
-        if SCAN_MSG:
-            send_telegram(f"⚠️ Scan થયું | {SYMBOL} | {TF}\nડેટા ખાલી મળ્યો")
-        return
-
-    # 3) પહેલા શું મોકલ્યું છે તે જાણો, અને હાલનો સમય લો
-    sent = load_sent()
-    now = datetime.now(Q.TZ)
-    delta = Q.TF_BOX[TF][1]
-    count = 0
-    # 4) મળેલા દરેક box ને એક પછી એક તપાસો
-    for b in Q.find_boxes(df, CFG):
-        key = f"{SYMBOL}|{TF}|{b['key']}"
-        # પહેલા મોકલેલો કે જૂનો box હોય તો છોડી દો
-        if key in sent or now - (b["time"] + delta) > MAX_AGE:
-            continue
-        # 5) નવો box: message મોકલો અને યાદીમાં લખો
-        send_telegram(message(b))
-        sent.append(key)
-        save_sent(sent)
-        count += 1
-    # 6) GitHub ના log માં ટૂંકો હિસાબ લખો
-    # box ન મળ્યો હોય તો પણ જણાવો કે scan થયું
-    if SCAN_MSG and count == 0:
-        send_telegram(f"🔍 Scan થયું | {SYMBOL} | {TF}\n"
-                      f"સમય: {now:%d-%b %H:%M} IST\n"
-                      f"છેલ્લી candle બંધ: {df.index[-1] + delta:%d-%b %H:%M}\n"
-                      f"નવો CRT box નથી")
-    print(f"કેન્ડલ: {len(df)}, છેલ્લી: {df.index[-1]:%d-%b %H:%M} IST, નવા box મોકલ્યા: {count}")
-
-
-# file સીધી ચલાવો ત્યારે main() શરૂ થાય
-if __name__ == "__main__":
-    main()
+      # 5) મોકલેલા box ની યાદી repo માં save કરો
+      - name: Save sent boxes
+        if: always()
+        run: |
+          [ -f state/sent.json ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f state/sent.json
+          git diff --cached --quiet && exit 0
+          git commit -m "update sent boxes"
+          git pull --rebase
+          git push
