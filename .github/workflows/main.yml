@@ -2,6 +2,11 @@ name: CRT Scanner
 
 on:
   workflow_dispatch:          # cron-job.org darek kalake :31 (IST) par aane chalu kare chhe
+    inputs:
+      test:
+        description: "Telegram test message mokalvo?"
+        type: boolean
+        default: false
 
 permissions:
   contents: write             # state/sent.json save karva mate
@@ -36,6 +41,7 @@ jobs:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
           TF: 1H
+          TEST: ${{ inputs.test }}
 
       - name: Mokalela box ni yaadi save karo
         if: always()
