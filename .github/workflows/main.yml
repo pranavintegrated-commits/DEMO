@@ -1,12 +1,8 @@
-# આ workflow GitHub ને કહે છે કે program ક્યારે અને કેવી રીતે ચલાવવો
+# આ workflow GitHub ને કહે છે કે program કેવી રીતે ચલાવવો
 name: CRT Scanner
 
-# ક્યારે ચાલે: દર કલાકે schedule થી, અથવા બટન / cron-job.org થી
+# ક્યારે ચાલે: cron-job.org બોલાવે (દર કલાકે :31 IST) અથવા Run workflow દબાવો
 on:
-  schedule:
-    # દર કલાકે :31 IST (1:31, 2:31 ... 12:31, દિવસ અને રાત) = 24 વાર
-    - cron: "31 * * * *"
-      timezone: "Asia/Kolkata"
   workflow_dispatch:
     # હાથથી ચલાવો ત્યારે demo message નો tick box
     inputs:
